@@ -283,14 +283,14 @@ impl FullScreenEcho {
             return false;
         }
         let mut changed = false;
-        if self.pending.iter().any(|p| now >= p.typed_at + lifetime) {
+        if self.pending.iter().any(|p| now >= p.typed_at.saturating_add(lifetime)) {
             // An echo that never came means echo is off or lands elsewhere.
             self.streak = 0;
             changed = self.pending.iter().any(|p| p.is_displayed);
             self.pending.clear();
         }
         let before = self.held.len();
-        self.held.retain(|h| now < h.confirmed_at + hold);
+        self.held.retain(|h| now < h.confirmed_at.saturating_add(hold));
         changed || self.held.len() != before
     }
 
@@ -303,9 +303,13 @@ impl FullScreenEcho {
 
     /// The earliest instant something drawn changes on its own.
     pub(crate) fn next_expiry(&self, lifetime: Duration, hold: Duration) -> Option<Duration> {
-        let pending =
-            self.pending.iter().filter(|p| p.is_displayed).map(|p| p.typed_at + lifetime).min();
-        let held = self.held.iter().map(|h| h.confirmed_at + hold).min();
+        let pending = self
+            .pending
+            .iter()
+            .filter(|p| p.is_displayed)
+            .map(|p| p.typed_at.saturating_add(lifetime))
+            .min();
+        let held = self.held.iter().map(|h| h.confirmed_at.saturating_add(hold)).min();
         [pending, held].into_iter().flatten().min()
     }
 
@@ -467,7 +471,9 @@ impl FullScreenEcho {
             b'\r' => self.column = 0,
             b'\n' | 0x0B | 0x0C => self.row = self.row.wrapping_add(1),
             0x08 => self.column = self.column.wrapping_sub(1).max(0),
-            b'\t' => self.column = (self.column / 8 + 1) * 8,
+            b'\t' => {
+                self.column = self.column.saturating_div(8).saturating_add(1).saturating_mul(8);
+            }
             0x20..=0x7E => self.print(byte, now, result),
             0xC0..=0xDF => {
                 self.code_point = u32::from(byte & 0x1F);
